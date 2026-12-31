@@ -1,0 +1,31 @@
+{
+  "name": "IPA Drop",
+  "identifier": "com.shotnine.ipadrop.source",
+  "subtitle": "Opens IPA files in BariStore",
+  "description": "IPA Drop opens IPA files and hands them to BariStore, the app store that runs in a-Shell mini.\n\n• Share an IPA from any app, or tap one in Files. BariStore opens with it and asks before it installs.\n• Takes the IPA out of zip, 7z and rar archives, and asks which one if there are several.\n\nNeeds BariStore in a-Shell mini and a small add-on. Set-up steps: https://github.com/shotnine/ipadrop\n\nUnofficial: not made by or connected to BariStore.",
+  "iconURL": "https://raw.githubusercontent.com/shotnine/ipadrop/main/Support/AppIcon.png",
+  "website": "https://github.com/shotnine/ipadrop",
+  "tintColor": "#1769E8",
+  "featuredApps": [
+    "com.shotnine.ipadrop"
+  ],
+  "apps": [
+    {
+      "name": "IPA Drop",
+      "bundleIdentifier": "com.shotnine.ipadrop",
+      "developerName": "shotnine",
+      "subtitle": "Opens IPA files in BariStore",
+      "localizedDescription": "IPA Drop opens IPA files and hands them to BariStore, the app store that runs in a-Shell mini.\n\n• Share an IPA from any app, or tap one in Files. BariStore opens with it and asks before it installs.\n• Takes the IPA out of zip, 7z and rar archives, and asks which one if there are several.\n\nNeeds BariStore in a-Shell mini and a small add-on. Set-up steps: https://github.com/shotnine/ipadrop\n\nUnofficial: not made by or connected to BariStore.",
+      "iconURL": "https://raw.githubusercontent.com/shotnine/ipadrop/main/Support/AppIcon.png",
+      "tintColor": "#1769E8",
+      "category": "utilities",
+      "screenshots": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      },
+      "versions": []
+    }
+  ],
+  "news": []
+}
