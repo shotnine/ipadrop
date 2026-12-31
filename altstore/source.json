@@ -24,8 +24,29 @@
         "entitlements": [],
         "privacy": {}
       },
-      "versions": []
+      "versions": [
+        {
+          "version": "0.2.0",
+          "buildVersion": "4",
+          "date": "2026-12-30",
+          "localizedDescription": "First public version.\n\n- Share an IPA to IPA Drop, or open it from Files, and BariStore opens with it\n- Takes the IPA out of zip, 7z and rar archives, and asks which one if there are several\n- Needs BariStore in a-Shell mini and a small add-on: see \"Set up once\" at https://github.com/shotnine/ipadrop",
+          "downloadURL": "https://github.com/shotnine/ipadrop/releases/download/v0.2.0/IPADrop-0.2.0.ipa",
+          "size": 3949320,
+          "minOSVersion": "17.0"
+        }
+      ]
     }
   ],
-  "news": []
+  "news": [
+    {
+      "title": "IPA Drop 0.2.0",
+      "identifier": "release-0.2.0",
+      "caption": "First public version.",
+      "date": "2026-12-30",
+      "tintColor": "#1769E8",
+      "appID": "com.shotnine.ipadrop",
+      "notify": true,
+      "url": "https://github.com/shotnine/ipadrop/releases/tag/v0.2.0"
+    }
+  ]
 }
