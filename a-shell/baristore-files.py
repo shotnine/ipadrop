@@ -12,6 +12,10 @@ changed, only its small start command gets one line, put back after each BariSto
 
 BariStore's Add IPA page also gets a button, Open most recent IPA: the newest IPA of the same folders, also one
 that was opened before. So an IPA saved to BariStore Inbox by hand (Save to Files) needs no Shortcut.
+
+Once an IPA from the inbox is installed, the IPAs there are deleted (BariStore keeps its own copy).
+
+And once an app is installed, the done message has a button that opens it.
 """
 
 import json
@@ -26,7 +30,7 @@ HOST = "ipa-file.invalid"       # .invalid never exists on the internet (RFC 260
 DOCS = os.path.join(os.path.expanduser("~"), "Documents")
 MINE = os.path.join(DOCS, ".baristore-files.py")
 COMMAND = os.path.join(DOCS, "bin", "baristore")
-INBOX = os.path.join(DOCS, "BariStore Inbox")      # shown in Files under a-Shell; the IPA taken last stays, for the button
+INBOX = os.path.join(DOCS, "BariStore Inbox")      # shown in Files under a-Shell; the IPA taken last stays until it is installed
 TAKEN = os.path.join(DOCS, ".baristore-files.json")     # which IPA that is
 AGAIN = "/recent"               # the button's address: an IPA taken before counts too
 MARK = "# baristore-files"
@@ -114,6 +118,26 @@ def forget(path):
         pass
 
 
+def ipas():
+    """What tells each IPA in the inbox (not in the other folders, which other Shortcuts use)."""
+    try:
+        names = [n for n in os.listdir(INBOX) if not n.startswith(".")]
+    except OSError:
+        return []
+    paths = [os.path.join(INBOX, n) for n in names]
+    return [mark(p) for p in paths if os.path.isfile(p) and is_ipa(p)]
+
+
+def clear(path):
+    """BariStore installed `path`. When it came from here, the IPAs that were in the inbox as it was opened go; one
+    that came since stays."""
+    if path != LAST.get("path"):
+        return
+    for m in LAST.pop("there", []):
+        if os.path.isfile(m[0]) and mark(m[0]) == m:
+            forget(m[0])
+
+
 LAST = {}       # the IPA given last: a link that comes twice gets it again instead of an error
 
 
@@ -132,7 +156,7 @@ def patch(app):
         if given is None and not again and LAST and time.time() - LAST["at"] < 120 and os.path.isfile(LAST["path"]):
             given = LAST["path"]
         if given is None:
-            raise app.TaskError(("No IPA there yet" if again else "No new IPA was handed over") + " (add-on 4). The BariStore Inbox and Shortcuts folders of %s have: %s." % (
+            raise app.TaskError(("No IPA there yet" if again else "No new IPA was handed over") + " (add-on 6). The BariStore Inbox and Shortcuts folders of %s have: %s." % (
                 "a-Shell mini" if os.environ.get("APPNAME") == "a-Shell-mini" else "a-Shell",
                 ", ".join(seen[:8]) or "nothing"))
         folder = state.path("ipas")
@@ -145,9 +169,11 @@ def patch(app):
             if os.path.exists(path):
                 os.remove(path)
             raise
+        there = LAST.get("there", [])
         if given != LAST.get("path"):
             take(given)
-        LAST.update(path=path, at=time.time())
+            there = ipas() + ([mark(given)] if os.path.dirname(given) != os.path.realpath(INBOX) else [])
+        LAST.update(path=path, at=time.time(), there=there)
         with self.lock:
             n = (self.i["added"] or {}).get("id", 0) + 1
             self.i["added"] = {"id": n, "path": path, "url": "", "name": info.name, "bundle_id": info.id,
@@ -158,6 +184,97 @@ def patch(app):
         return "%s %s" % (info.name, info.version)
 
     app.App.fetch_ipa = fetch_ipa
+    offer_open(app)
+
+
+def offer_open(app):
+    """After an install, the done message's button (task.next) opens the app, unless BariStore has a button of its
+    own for it (LiveContainer's certificate)."""
+    signed = app.App.sign_and_install
+
+    def sign_and_install(self, job, ipa, opts, reuse, entry, *args, **kw):
+        done = signed(self, job, ipa, opts, reuse, entry, *args, **kw)
+        self.opens_next = entry
+        return done
+
+    def then_open(install):
+        def run(self, *args, **kw):
+            self.opens_next = None
+            done = install(self, *args, **kw)
+            e = self.opens_next
+            with self.lock:
+                task = self.i["task"]
+                if e is not None and e.bundle_id and task and not task.get("next"):
+                    task["next"] = {"label": "Open app", "action": "open_app", "bundle_id": e.bundle_id, "name": e.name}
+            return done
+        return run
+
+    app.App.sign_and_install = sign_and_install
+    app.App.install_version = then_open(app.App.install_version)
+    local = then_open(app.App.install_local)
+
+    def install_local(self, path, *args, **kw):
+        done = local(self, path, *args, **kw)
+        try:
+            clear(path)
+        except OSError as e:
+            app.log("inbox: %s" % e)
+        return done
+
+    app.App.install_local = install_local
+
+
+def ask_ios(rt, bundle_id):
+    """iOS asked to open an app by its identifier, from a-Shell's own process. No public call does that, so this one
+    may be refused, or be gone in some iOS: then False. Never on the main thread, which it could hold up."""
+    import ctypes
+    if rt is None:
+        return False
+    with rt.pool():
+        space = rt.send(rt.cls("LSApplicationWorkspace"), "defaultWorkspace")
+        if not rt.responds(space, "openApplicationWithBundleID:"):
+            return False
+        return bool(rt.send(space, "openApplicationWithBundleID:", rt.string(bundle_id),
+                            restype=ctypes.c_bool, argtypes=[ctypes.c_void_p]))
+
+
+def patch_actions(web):
+    """The page's action open_app."""
+    original = web.action
+
+    def launch(app, bundle_id, name):
+        """Over BariStore's connection to the device, as its JIT starts apps."""
+        from baristore.app import TaskError
+        from baristore.device import jit
+        s = app.near_device()
+        app.step("Opening %s" % name)
+        try:
+            jit.launch(s, bundle_id, False)
+        except (jit.JitError, OSError, RuntimeError) as e:
+            web.log("open app: %s: %s" % (bundle_id, e))
+            raise TaskError("%s is installed, but iOS did not let BariStore open it. Open it from the Home Screen." % name)
+        return ""
+
+    def action(app, r, server):
+        if r.get("action") != "open_app":
+            return original(app, r, server)
+        from baristore import install
+        e = next((e for e in install.installed() if e.bundle_id == r.get("bundle_id")), None)
+        if e is None:
+            return {"ok": False, "message": "BariStore did not install this app."}
+        try:
+            opened = ask_ios(getattr(server.bridge, "rt", None), e.bundle_id)
+        except Exception as error:
+            web.log("open app: %s" % error)
+            opened = False
+        web.log("open app: %s %s" % (e.bundle_id, "opened" if opened else "not opened by iOS, trying the device connection"))
+        if opened:
+            return {"ok": True, "message": "opened"}
+        if not app.spawn("Opening %s" % e.name, dict(r), lambda a: launch(a, e.bundle_id, e.name), False):
+            return {"ok": False, "message": web.BUSY}
+        return {"ok": True, "message": "started"}
+
+    web.action = action
 
 
 # Added to the page's store.js as it is served. The row goes under Choose a file; a page that changed keeps its own.
@@ -170,6 +287,15 @@ BUTTON = """
     if (row < 0 || end < 0) return html;
     const cut = end + "</button>".length;
     return html.slice(0, cut) + navRow("fetchIpa('https://%s%s')", sq("ipa", COLOURS.blue), "Open most recent IPA") + html.slice(cut);
+  };
+})();
+;(() => {
+  // BariStore's own next step shows no refusal; this one's is shown.
+  const next = nextStep;
+  nextStep = () => {
+    const n = S?.task?.next;
+    if (n?.action !== "open_app") return next();
+    act("dismiss").then(() => actShown("open_app", n));
   };
 })();
 """ % (HOST, AGAIN)
@@ -208,6 +334,7 @@ class Hook:
             try:
                 if name == "baristore.web":
                     patch_page(module)
+                    patch_actions(module)
                 else:
                     patch(module)
                     add_line()      # an update brought a new start command
@@ -258,7 +385,7 @@ def main():
         write(without(f.read()))
     add_line()
     os.makedirs(INBOX, exist_ok=True)
-    print("Installed (add-on 4). Quit BariStore if it runs, then start it again.")
+    print("Installed (add-on 6). Quit BariStore if it runs, then start it again.")
     return 0
 
 
