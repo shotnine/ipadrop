@@ -27,7 +27,7 @@ The add-on also changes BariStore a little:
 
 - **Open most recent IPA** on the Add IPA page opens the newest IPA in BariStore Inbox.
 - **Open app** on the message after an install opens the app.
-- **The inbox empties itself.** Once an IPA from BariStore Inbox is installed, every IPA that was in that folder when you opened it is deleted, also ones you didn't install. If the install fails, they stay. Don't keep IPAs there that you want to save.
+- **The inbox keeps its 5 newest IPAs.** Older ones are deleted when you open an IPA from it, also ones you didn't install. Don't keep IPAs there that you want to save.
 
 Tested with BariStore 1.7.6; an update of BariStore can break it. To update the add-on, save the new file over the old one and do step 2 again.
 

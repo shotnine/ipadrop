@@ -13,7 +13,7 @@ changed, only its small start command gets one line, put back after each BariSto
 BariStore's Add IPA page also gets a button, Open most recent IPA: the newest IPA of the same folders, also one
 that was opened before. So an IPA saved to BariStore Inbox by hand (Save to Files) needs no Shortcut.
 
-Once an IPA from the inbox is installed, the IPAs there are deleted (BariStore keeps its own copy).
+The inbox keeps its 5 newest IPAs; older ones are deleted as one is opened (BariStore keeps its own copy).
 
 And once an app is installed, the done message has a button that opens it.
 """
@@ -30,8 +30,9 @@ HOST = "ipa-file.invalid"       # .invalid never exists on the internet (RFC 260
 DOCS = os.path.join(os.path.expanduser("~"), "Documents")
 MINE = os.path.join(DOCS, ".baristore-files.py")
 COMMAND = os.path.join(DOCS, "bin", "baristore")
-INBOX = os.path.join(DOCS, "BariStore Inbox")      # shown in Files under a-Shell; the IPA taken last stays until it is installed
+INBOX = os.path.join(DOCS, "BariStore Inbox")      # shown in Files under a-Shell; it keeps the newest KEEP IPAs
 TAKEN = os.path.join(DOCS, ".baristore-files.json")     # which IPA that is
+KEEP = 5
 AGAIN = "/recent"               # the button's address: an IPA taken before counts too
 MARK = "# baristore-files"
 try:
@@ -76,19 +77,19 @@ def taken():
 
 
 def take(path):
-    """`path` was opened: it stays for the button, the one opened before it goes."""
+    """`path` was opened. The one opened before it goes, unless it is in the inbox (tidy)."""
     before, now = taken(), mark(path)
     if before == now:
         return
-    if before and before[0] != now[0] and os.path.isfile(before[0]) and mark(before[0]) == before:
+    if before and before[0] != now[0] and os.path.dirname(before[0]) != os.path.realpath(INBOX) and os.path.isfile(before[0]) and mark(before[0]) == before:
         forget(before[0])
     with open(TAKEN, "w", encoding="utf-8") as f:
         json.dump(now, f)
 
 
 def newest(again=False):
-    """(the IPA put in the folders last or None, what is there, for the message). One taken before counts only
-    `again`: a Shortcut that delivered nothing must not open the last app as if it were the new one.
+    """(the IPA put in the folders last or None, what is there, for the message). Only one that came after
+    the one taken last counts, unless `again`: a Shortcut that delivered nothing must not open an older app.
     By change time: a copy keeps the modification time of its original."""
     old = None if again else taken()
     files, seen = [], []
@@ -103,7 +104,7 @@ def newest(again=False):
             else:
                 seen.append(n[:60] + "/")
     for _, p in sorted(files, reverse=True):
-        if is_ipa(p) and (old is None or mark(p) != old):
+        if is_ipa(p) and (old is None or mark(p)[2] > old[2]):
             return p, seen
     return None, seen
 
@@ -118,24 +119,17 @@ def forget(path):
         pass
 
 
-def ipas():
-    """What tells each IPA in the inbox (not in the other folders, which other Shortcuts use)."""
-    try:
-        names = [n for n in os.listdir(INBOX) if not n.startswith(".")]
-    except OSError:
-        return []
-    paths = [os.path.join(INBOX, n) for n in names]
-    return [mark(p) for p in paths if os.path.isfile(p) and is_ipa(p)]
-
-
-def clear(path):
-    """BariStore installed `path`. When it came from here, the IPAs that were in the inbox as it was opened go; one
-    that came since stays."""
-    if path != LAST.get("path"):
-        return
-    for m in LAST.pop("there", []):
-        if os.path.isfile(m[0]) and mark(m[0]) == m:
-            forget(m[0])
+def tidy(opened):
+    """The inbox keeps its newest KEEP IPAs, and the one just opened. Other files, and the other folders, which other
+    Shortcuts use, are left alone."""
+    found = []
+    for n in os.listdir(INBOX) if os.path.isdir(INBOX) else []:
+        p = os.path.join(INBOX, n)
+        if not n.startswith(".") and os.path.isfile(p) and is_ipa(p):
+            found.append((os.stat(p).st_ctime, p))
+    for _, p in sorted(found, reverse=True)[KEEP:]:
+        if os.path.realpath(p) != os.path.realpath(opened):
+            forget(p)
 
 
 LAST = {}       # the IPA given last: a link that comes twice gets it again instead of an error
@@ -156,7 +150,7 @@ def patch(app):
         if given is None and not again and LAST and time.time() - LAST["at"] < 120 and os.path.isfile(LAST["path"]):
             given = LAST["path"]
         if given is None:
-            raise app.TaskError(("No IPA there yet" if again else "No new IPA was handed over") + " (add-on 6). The BariStore Inbox and Shortcuts folders of %s have: %s." % (
+            raise app.TaskError(("No IPA there yet" if again else "No new IPA was handed over") + " (add-on 7). The BariStore Inbox and Shortcuts folders of %s have: %s." % (
                 "a-Shell mini" if os.environ.get("APPNAME") == "a-Shell-mini" else "a-Shell",
                 ", ".join(seen[:8]) or "nothing"))
         folder = state.path("ipas")
@@ -169,11 +163,13 @@ def patch(app):
             if os.path.exists(path):
                 os.remove(path)
             raise
-        there = LAST.get("there", [])
         if given != LAST.get("path"):
             take(given)
-            there = ipas() + ([mark(given)] if os.path.dirname(given) != os.path.realpath(INBOX) else [])
-        LAST.update(path=path, at=time.time(), there=there)
+            try:
+                tidy(given)
+            except OSError as e:
+                app.log("inbox: %s" % e)
+        LAST.update(path=path, at=time.time())
         with self.lock:
             n = (self.i["added"] or {}).get("id", 0) + 1
             self.i["added"] = {"id": n, "path": path, "url": "", "name": info.name, "bundle_id": info.id,
@@ -211,17 +207,7 @@ def offer_open(app):
 
     app.App.sign_and_install = sign_and_install
     app.App.install_version = then_open(app.App.install_version)
-    local = then_open(app.App.install_local)
-
-    def install_local(self, path, *args, **kw):
-        done = local(self, path, *args, **kw)
-        try:
-            clear(path)
-        except OSError as e:
-            app.log("inbox: %s" % e)
-        return done
-
-    app.App.install_local = install_local
+    app.App.install_local = then_open(app.App.install_local)
 
 
 def ask_ios(rt, bundle_id):
@@ -385,7 +371,7 @@ def main():
         write(without(f.read()))
     add_line()
     os.makedirs(INBOX, exist_ok=True)
-    print("Installed (add-on 6). Quit BariStore if it runs, then start it again.")
+    print("Installed (add-on 7). Quit BariStore if it runs, then start it again.")
     return 0
 
 
