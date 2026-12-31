@@ -26,6 +26,15 @@
       },
       "versions": [
         {
+          "version": "0.3.0",
+          "buildVersion": "5",
+          "date": "2026-12-30",
+          "localizedDescription": "- Opens password-protected zip, 7z and rar archives, also ones that hide their file names. Asks again if the password is wrong, and doesn't save it",
+          "downloadURL": "https://github.com/shotnine/ipadrop/releases/download/v0.3.0/IPADrop-0.3.0.ipa",
+          "size": 3981432,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.0",
           "buildVersion": "4",
           "date": "2026-12-30",
@@ -38,6 +47,16 @@
     }
   ],
   "news": [
+    {
+      "title": "IPA Drop 0.3.0",
+      "identifier": "release-0.3.0",
+      "caption": "Opens password-protected zip, 7z and rar archives, also ones that hide their file names. Asks again if the password is w",
+      "date": "2026-12-30",
+      "tintColor": "#1769E8",
+      "appID": "com.shotnine.ipadrop",
+      "notify": true,
+      "url": "https://github.com/shotnine/ipadrop/releases/tag/v0.3.0"
+    },
     {
       "title": "IPA Drop 0.2.0",
       "identifier": "release-0.2.0",
