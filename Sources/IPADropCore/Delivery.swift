@@ -14,15 +14,19 @@ public enum Delivery {
         case sent(String)
         /// The archive has several IPAs: ask, then send again with one of these paths.
         case choose([String])
+        /// Ask for the archive's password, then send again with it. `wrong`: the one given doesn't open it.
+        case password(wrong: Bool)
     }
 
-    public static func send(_ file: URL, to chosen: URL, entry wanted: String? = nil) throws -> Outcome {
+    public static func send(_ file: URL, to chosen: URL, entry wanted: String? = nil, password: String? = nil) throws -> Outcome {
         let name = file.lastPathComponent
         let archive: ArchiveReader
         do {
-            archive = try Archives.open(file)
+            archive = try Archives.open(file, password: password)
+        } catch let e as TandemError where e == .needsPassword || e == .wrongPassword {
+            return .password(wrong: password != nil)
         } catch {
-            throw DropError(isPassword(error) ? "\(name) has a password. Unpack it first." : "\(name) is not an IPA or an archive that can be opened.")
+            throw DropError("\(name) is not an IPA or an archive that can be opened.")
         }
         // An IPA is a zip file with the app in Payload, whatever it is called.
         if try isZip(file), archive.entries.contains(where: { isAppInfo($0.path) }) {
@@ -34,13 +38,15 @@ public enum Delivery {
         guard !found.isEmpty else { throw DropError("There is no IPA in \(name).") }
         if wanted == nil, found.count > 1 { return .choose(found.map(\.path)) }
         guard let entry = wanted == nil ? found[0] : found.first(where: { $0.path == wanted }) else { throw DropError("That IPA is not in \(name).") }
-        guard !entry.isEncrypted else { throw DropError("\(name) has a password. Unpack it first.") }
+        if entry.isEncrypted, password == nil { return .password(wrong: false) }
         let ipa = last(entry.path)
-        try place(ipa, in: chosen) { part in
+        do { try place(ipa, in: chosen) { part in
             guard FileManager.default.createFile(atPath: part.path, contents: nil) else { throw DropError("Can't write to the folder. Choose it again.") }
             let out = try FileHandle(forWritingTo: part)
             defer { try? out.close() }
-            try archive.read(entry, password: nil) { try out.write(contentsOf: $0) }
+            try archive.read(entry, password: password) { try out.write(contentsOf: $0) }
+        } } catch let e as TandemError where e == .needsPassword || e == .wrongPassword {
+            return .password(wrong: password != nil)
         }
         return .sent(ipa)
     }
@@ -63,9 +69,6 @@ public enum Delivery {
         }
     }
 
-    private static func isPassword(_ error: Error) -> Bool {
-        "\(error) \(error.localizedDescription)".lowercased().contains("password")
-    }
     /// The last part of a path in an archive, which can use either slash.
     private static func last(_ path: String) -> String { String(path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? "") }
     private static func isIPA(_ name: String) -> Bool { name.lowercased().hasSuffix(".ipa") && !name.hasPrefix(".") }

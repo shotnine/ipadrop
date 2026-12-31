@@ -7,7 +7,7 @@ Opens IPA files on iPhone and hands them to [BariStore](https://github.com/baris
 ## What it does
 
 - **Share an IPA to it** from any app, or tap one in Files. BariStore opens with that app and asks before it installs.
-- **Zip, 7z and rar:** takes the IPA out of the archive and sends only that. If there are several, you choose one. Archives with a password have to be unpacked first.
+- **Zip, 7z and rar:** takes the IPA out of the archive and sends only that. If there are several, you choose one. For protected archives it asks for the password and doesn't save it.
 
 ## Set up once
 

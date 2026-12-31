@@ -32,11 +32,16 @@ final class Drop: ObservableObject {
     @Published var choosingFolder = false
     /// The IPAs of an archive that has several, to pick one of.
     @Published var choices: [String] = []
+    /// The archive needs a password. It is only kept until the IPA is sent.
+    @Published var asksPassword = false
+    @Published var wrongPassword = false
     private var archive: URL?
+    private var entry: String?
+    private var password: String?
     /// An IPA that came before the folder was chosen.
     private var waiting: URL?
 
-    func receive(_ file: URL, entry: String? = nil) {
+    func receive(_ file: URL, entry: String? = nil, password: String? = nil) {
         guard !busy else { return }
         guard hasFolder else {
             waiting = file
@@ -46,20 +51,29 @@ final class Drop: ObservableObject {
         }
         busy = true
         choices = []
+        asksPassword = false
         tell("Getting \(entry.map { ($0 as NSString).lastPathComponent } ?? file.lastPathComponent)…")
         Task {
             do {
                 let folder = try resolveFolder()
-                let outcome = try await Task.detached { try Self.deliver(file, to: folder, entry: entry) }.value
+                let outcome = try await Task.detached { try Self.deliver(file, to: folder, entry: entry, password: password) }.value
                 busy = false
                 switch outcome {
                 case .sent(let name):
+                    self.password = nil
                     tell("Sent \(name). Opening BariStore…")
                     openBariStore()
                 case .choose(let paths):
                     archive = file
+                    self.password = password
                     choices = paths
                     tell("\(file.lastPathComponent) has \(paths.count) IPAs. Choose one.")
+                case .password(let wrong):
+                    archive = file
+                    self.entry = entry
+                    wrongPassword = wrong
+                    asksPassword = true
+                    tell(wrong ? "That password doesn't open \(file.lastPathComponent)." : "\(file.lastPathComponent) has a password.", failed: wrong)
                 }
             } catch {
                 busy = false
@@ -70,7 +84,11 @@ final class Drop: ObservableObject {
 
     func choose(_ path: String) {
         choices = []
-        if let file = archive { receive(file, entry: path) }
+        if let file = archive { receive(file, entry: path, password: password) }
+    }
+
+    func unlock(_ password: String) {
+        if let file = archive, !password.isEmpty { receive(file, entry: entry, password: password) }
     }
 
     func choseFolder(_ result: Result<URL, Error>) {
@@ -119,14 +137,14 @@ final class Drop: ObservableObject {
         }
     }
 
-    nonisolated private static func deliver(_ file: URL, to folder: URL, entry: String?) throws -> Delivery.Outcome {
+    nonisolated private static func deliver(_ file: URL, to folder: URL, entry: String?, password: String?) throws -> Delivery.Outcome {
         let fileOpen = file.startAccessingSecurityScopedResource()
         let folderOpen = folder.startAccessingSecurityScopedResource()
         defer {
             if fileOpen { file.stopAccessingSecurityScopedResource() }
             if folderOpen { folder.stopAccessingSecurityScopedResource() }
         }
-        let outcome = try Delivery.send(file, to: folder, entry: entry)
+        let outcome = try Delivery.send(file, to: folder, entry: entry, password: password)
         // iOS leaves its copy of a shared file in our Documents/Inbox.
         let fm = FileManager.default
         let own = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Inbox").resolvingSymlinksInPath().path
@@ -138,6 +156,7 @@ final class Drop: ObservableObject {
 struct ContentView: View {
     @EnvironmentObject private var drop: Drop
     @State private var choosingFile = false
+    @State private var password = ""
 
     var body: some View {
         NavigationStack {
@@ -151,6 +170,14 @@ struct ContentView: View {
                                 .foregroundStyle(drop.failed ? .orange : .blue)
                         }
                         Text(drop.status)
+                    }
+                }
+                if drop.asksPassword {
+                    Section {
+                        SecureField("Password", text: $password).onSubmit(unlock)
+                        Button("Open", action: unlock).disabled(password.isEmpty)
+                    } footer: {
+                        Text("The password isn't saved.")
                     }
                 }
                 if !drop.choices.isEmpty {
@@ -180,5 +207,10 @@ struct ContentView: View {
             }
             .navigationTitle("IPA Drop")
         }
+    }
+
+    private func unlock() {
+        drop.unlock(password)
+        password = ""
     }
 }

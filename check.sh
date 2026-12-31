@@ -46,6 +46,13 @@ try "parent folder" "sent plain.ipa" plain.ipa plain.ipa .
 try "two ipas" "choose *My App.ipa*two.ipa*" "" two.7z "$i"
 try "two, one chosen" "sent two.ipa" two.ipa two.7z "$i" two.ipa
 try "no ipa" "error There is no IPA in none.zip." "" none.zip "$i"
-for a in locked.zip locked.7z hidden.7z; do try "$a" "error *has a password*" "" $a "$i"; done
+zip -q -Psecret -r classic.zip in; 7z a -bso0 -psecret locked2.7z ./in
+for a in locked.zip classic.zip locked.7z hidden.7z; do
+  e=-; [[ $a != classic.zip ]] || e="in/sub/My App.ipa"
+  try "$a, no password" "needs password" "" $a "$i" "$e"
+  try "$a, wrong one" "wrong password" "" $a "$i" "$e" nope
+  try "$a, right one" "sent My App.ipa" "My App.ipa" $a "$i" "$e" secret
+done
+try "two, locked" "choose *" "" locked2.7z "$i" - secret; try "two, locked, chosen" "sent two.ipa" two.ipa locked2.7z "$i" in/two.ipa secret
 try "cut off" "error *" "" cut.7z "$i"; try "junk" "error *not an IPA*" "" junk.ipa "$i"
 [[ $bad == 0 ]] && echo "all passed" || { echo "FAILED"; exit 1; }
